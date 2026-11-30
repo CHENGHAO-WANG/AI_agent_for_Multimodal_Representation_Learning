@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import json
 import re
 import shutil
 from pathlib import Path
@@ -100,19 +101,29 @@ def render(run, narrative_file: str | None = None) -> Path:
 
     # -- preprocessing
     L.append("\n## 4. Preprocessing\n\n" + nar.get("preprocessing", ""))
-    seen, rows = set(), []
+    from .features import ENCODERS
+
+    rows: dict[tuple, list] = {}
     for c in plan["candidates"]:
         t = run.json(f"models/{c['name']}/train.json")
         if not t:
             continue
         for m, d in t.get("preprocessing", {}).items():
-            key = (m, str(d.get("options")))
-            if key in seen:
-                continue
-            seen.add(key)
-            rows.append([m, d.get("options", ""), "; ".join(d.get("steps", [])), d.get("n_features", "")])
+            opts, steps = d.get("options"), list(d.get("steps", []))
+            if opts is None and steps and steps[0].split()[0] in ENCODERS:
+                # fine-tuning records (older runs) name the encoder only in the step text
+                opts = {"encoder": steps[0].split()[0]}
+            key = (m, json.dumps(opts, sort_keys=True))
+            if key not in rows:
+                rows[key] = [m, opts or "", steps, d.get("n_features", "")]
+            else:
+                # same modality and options seen before (e.g. the fine-tuning input next to the frozen
+                # features of the same encoder): add only the new steps, one row per setting
+                rows[key][2] += [s for s in steps if s not in rows[key][2]]
+                rows[key][3] = rows[key][3] or d.get("n_features", "")
     if rows:
-        L.append("\n" + _table(["Modality", "Options", "Steps", "Features"], rows))
+        L.append("\n" + _table(["Modality", "Options", "Steps", "Features"],
+                               [[m, o, "; ".join(s), n] for m, o, s, n in rows.values()]))
 
     # -- strategy
     L.append("\n## 5. Representation learning strategy\n\n" + nar.get("strategy", ""))
@@ -177,10 +188,11 @@ def render(run, narrative_file: str | None = None) -> Path:
                  (f"; ARI {c['ari_all_samples']:.3f}, NMI {c['nmi_all_samples']:.3f} against the reference labels."
                   if "ari_all_samples" in c else "."))
         if c.get("composition"):
-            mk = c.get("marker_genes_top5", {})
-            L.append("\n" + _table(["Cluster", "Size", "Majority label", "Purity", "Top marker genes"],
-                                   [[x["cluster"], x["size"], x["majority_label"], x["purity"],
-                                     ", ".join(mk.get(x["cluster"], []))] for x in c["composition"]]))
+            mk = c.get("marker_genes_top5") or {}
+            head = ["Cluster", "Size", "Majority label", "Purity"] + (["Top marker genes"] if mk else [])
+            L.append("\n" + _table(head, [[x["cluster"], x["size"], x["majority_label"], x["purity"]] +
+                                          ([", ".join(mk.get(x["cluster"], []))] if mk else [])
+                                          for x in c["composition"]]))
         L.append(_fig(p, "figures/final_umap.png", "Selected representation: reference labels and Leiden clusters"))
     if "classification" in a:
         c = a["classification"]
@@ -328,6 +340,8 @@ def to_pdf(md: str, base: Path, title: str, out: Path) -> Path:
     body = re.sub(r"<table>.*?</table>", _size_columns, body, flags=re.S)
     # xhtml2pdf draws list markers from a built-in symbol font that renders "•" as a wrong glyph;
     # its markers are switched off in PDF_CSS and a bullet in the text font is prepended instead
+    # Loose lists wrap each item in <p>, which would put the bullet on a line of its own: unwrap first
+    body = re.sub(r"<li>\s*<p>(.*?)</p>\s*</li>", r"<li>\1</li>", body, flags=re.S)
     body = body.replace("<li>", "<li>•&nbsp;&nbsp;")
     html = (f"<html><head><meta charset='utf-8'><title>{title} report</title><style>{PDF_CSS % fonts}</style>"
             f"</head><body>{body}</body></html>")

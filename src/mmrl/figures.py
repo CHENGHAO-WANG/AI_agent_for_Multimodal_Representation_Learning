@@ -68,27 +68,28 @@ def grouped_bars(values: dict[str, dict[str, float]], out: Path, title: str, yla
     cats = list(next(iter(values.values())))
     x = np.arange(len(cats))
     w = 0.8 / len(series)
-    fig, ax = plt.subplots(figsize=(max(6, 0.5 * len(cats) + 2), 4))
+    fig, ax = plt.subplots(figsize=(max(6, 0.5 * len(cats) + 2) + 2, 4))
     for i, s in enumerate(series):
         ax.bar(x + i * w - 0.4 + w / 2, [values[s].get(c, 0) for c in cats], w, label=s)
     ax.set_xticks(x, cats, rotation=60, ha="right", fontsize=7)
     ax.set_ylabel(ylabel)
     ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7)
+    # outside the axes: bars near 1.0 fill the top of the plot, where an inside legend would cover them
+    ax.legend(fontsize=7, loc="center left", bbox_to_anchor=(1, 0.5), frameon=False)
     fig.tight_layout()
     fig.savefig(out, dpi=110)
     plt.close(fig)
 
 
 def recall_curves(curves: dict[str, list[float]], ks: list[int], out: Path, title: str) -> None:
-    fig, ax = plt.subplots(figsize=(5.5, 4))
+    fig, ax = plt.subplots(figsize=(7.5, 4))
     for name, r in curves.items():
         ax.plot(ks, r, marker="o", label=name)
     ax.set_xscale("log")
     ax.set_xlabel("k")
     ax.set_ylabel("Recall@k (both directions)")
     ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7)
+    ax.legend(fontsize=7, loc="center left", bbox_to_anchor=(1, 0.5), frameon=False)
     fig.tight_layout()
     fig.savefig(out, dpi=110)
     plt.close(fig)

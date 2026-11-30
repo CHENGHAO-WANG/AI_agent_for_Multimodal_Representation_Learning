@@ -164,11 +164,17 @@ def retrieval(run: Run, name: str, plan: dict, ds, seed: int) -> dict:
             for q in rng.choice(len(idx), 4, replace=False):
                 top = np.argsort(-S[q])[:3]
                 ex.append({"query_image": str(ds.obs.index[idx[q]]),
-                           "true_caption": ds.modalities[txt].X[idx[q]][:200],
+                           "true_caption": _clip_text(ds.modalities[txt].X[idx[q]]),
                            "rank_of_true_caption": int(pair_ranks(S)[q]) + 1,
-                           "top3_captions": [ds.modalities[txt].X[idx[t]][:200] for t in top]})
+                           "top3_captions": [_clip_text(ds.modalities[txt].X[idx[t]]) for t in top]})
             res["examples_image_to_text"] = ex
     return res
+
+
+def _clip_text(s: str, n: int = 300) -> str:
+    """Shorten a caption for the report at a word boundary, marking the cut with an ellipsis."""
+    s = str(s)
+    return s if len(s) <= n else s[:n].rsplit(" ", 1)[0].rstrip(",;:") + " …"
 
 
 def run_all(run: Run, plan: dict) -> dict:

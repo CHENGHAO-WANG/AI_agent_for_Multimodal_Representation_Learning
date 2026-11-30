@@ -337,8 +337,9 @@ def train_candidate(run: Run, c: dict, seconds: float) -> dict:
         img = next(m for m in mods if ds.modalities[m].kind == "image")
         txt = next(m for m in mods if ds.modalities[m].kind == "text")
         enc = options_for(ds.modalities[img], pre.get(img))["encoder"]
-        rec["preprocessing"] = {img: {"steps": [f"{enc} image transform (resize, center crop, normalize)"]},
-                                txt: {"steps": [f"{enc} tokenizer (context {ENCODERS[enc]['context_length']})"]}}
+        rec["preprocessing"] = {
+            img: {"options": {"encoder": enc}, "steps": [f"{enc} image transform (resize, center crop, normalize)"]},
+            txt: {"options": {"encoder": enc}, "steps": [f"{enc} tokenizer (context {ENCODERS[enc]['context_length']})"]}}
         res = FU.finetune(ds.modalities[img].X, ds.modalities[txt].X, enc, ctx, supcon_w=sup.get("supcon", 0.0),
                           ce_w=sup.get("ce", 0.0), keys=(img, txt), **fparams)
     else:
