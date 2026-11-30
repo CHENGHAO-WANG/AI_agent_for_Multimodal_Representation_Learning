@@ -31,6 +31,8 @@ Install the plugin from this repository (inside Claude Code):
 /plugin install mmrl@mmrl-marketplace
 ```
 
+To run from another folder without building a second environment inside the plugin cache, point the plugin at this repository: set `MMRL_REPO=<path-to-this-repo>` (e.g. `setx MMRL_REPO D:\...\AI_agent_for_Multimodal_Representation_Learning` on Windows, then restart the terminal).
+
 ## Usage (single command)
 
 Start Claude Code in the folder where results should go (or pass `--home`) and type:

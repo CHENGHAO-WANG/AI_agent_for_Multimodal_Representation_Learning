@@ -11,9 +11,12 @@ Arguments: `$ARGUMENTS`
 
 ## Toolkit command
 
-Call the toolkit as `MM <subcommand> ...`, where `MM` is:
-- `uv run mmrl` when the current directory contains `src/mmrl` (the source repository), otherwise
-- `uv run --project "${CLAUDE_PLUGIN_ROOT}" mmrl`.
+Call the toolkit as `MM <subcommand> ...`, where `MM` is the first that applies:
+- `uv run mmrl` when the current directory contains `src/mmrl` (the source repository);
+- `uv run --project "$MMRL_REPO" mmrl` when the environment variable `MMRL_REPO` is set (path to the source repository; reuses its environment);
+- `uv run --project "${CLAUDE_PLUGIN_ROOT}" mmrl` otherwise (the first call builds the environment, which takes several minutes).
+
+Check which applies once (e.g. `echo $MMRL_REPO`) and use the same `MM` throughout. Unless `--home` is given, pass `--home "<current working directory>"` to `init` so results land where the session runs.
 
 If `uv` is not on PATH, prefix with `python -m` (`python -m uv run ...`). Every command prints a JSON result after the line `=== RESULT ===`; an `"error"` key means the step failed and tells you why. `MM <subcommand> --help` lists options; `MM status --run <dir>` shows which steps are done; `MM registry` lists every method with its family, lecture, needs and defaults.
 
