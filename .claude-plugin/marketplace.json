@@ -1,0 +1,8 @@
+{
+  "name": "mmrl-marketplace",
+  "description": "Local marketplace for the mmrl multimodal representation learning agent plugin",
+  "owner": { "name": "Chenghao" },
+  "plugins": [
+    { "name": "mmrl", "source": ".", "description": "AI agent for multimodal representation learning" }
+  ]
+}

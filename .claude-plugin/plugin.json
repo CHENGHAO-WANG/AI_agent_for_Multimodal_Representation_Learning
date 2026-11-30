@@ -1,0 +1,6 @@
+{
+  "name": "mmrl",
+  "version": "0.1.0",
+  "description": "AI agent for multimodal representation learning on biomedical data: profiles paired modalities, chooses preprocessing, composes per-modality and fusion methods (CCA, Deep CCA, CLIP-style contrastive, VICReg, Barlow Twins, multimodal VAE, foundation-model fine-tuning, plus supervised, contrastive-DR, self-supervised and graph stage methods), trains, evaluates, runs downstream analyses and writes a report.",
+  "author": { "name": "Chenghao" }
+}

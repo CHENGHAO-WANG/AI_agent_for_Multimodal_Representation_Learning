@@ -168,7 +168,7 @@ def _validate_candidate(c: dict, ds: Dataset, prof: dict) -> list[str]:
         kinds = {ds.modalities[m].kind for m in mods}
         if fusion in ("finetune", "zeroshot"):
             if kinds != {"image", "text"}:
-                err.append(f"{name}: {fusion} needs an image and a text modality")
+                return err + [f"{name}: {fusion} needs an image and a text modality"]
             encs = {options_for(ds.modalities[m], (c.get("preprocess") or {}).get(m))["encoder"] for m in mods}
             if len(encs) != 1:
                 err.append(f"{name}: {fusion} needs both modalities from the same encoder, got {encs}")
@@ -232,9 +232,12 @@ def set_plan(run: Run, plan_file: str) -> dict:
         raise PlanError("; ".join(errs))
     for c in cands:
         c["serves"] = serves(c, ds)
+        if obj["primary"] not in c["serves"] and c.get("partial") and set(sec) & set(c["serves"]):
+            continue  # explicitly partial: competes only for the secondary objectives it serves
         if obj["primary"] not in c["serves"]:
             raise PlanError(f"{c['name']} cannot serve the primary objective {obj['primary']!r} "
-                            f"(serves {c['serves']}); retrieval/prediction need an aligning fusion {ALIGNING}")
+                            f"(serves {c['serves']}); retrieval/prediction need an aligning fusion {ALIGNING}; "
+                            "set \"partial\": true to keep it for a secondary objective only")
     if not any(((c.get("fusion") or {}).get("method", "concat") in BASELINE_FUSIONS) or c.get("early_fusion")
                for c in cands):
         raise PlanError("include at least one baseline (concat / unimodal / zeroshot) so gains can be judged")
@@ -315,6 +318,7 @@ def train_candidate(run: Run, c: dict, seconds: float) -> dict:
             feats[m] = X
             rec["preprocessing"][m] = {"options": options_for(ds.modalities[m], pre.get(m)), "steps": desc["steps"],
                                        "n_features": int(X.shape[1])}
+    ctx.deadline = Deadline(seconds)  # the budget covers training, not the shared (cached) preprocessing
     if c.get("early_fusion"):
         s = stage.get("joint") or {}
         X = np.concatenate([(feats[m] - feats[m][ctx.train_idx].mean(0)) / (feats[m][ctx.train_idx].std(0) + 1e-6)
@@ -367,9 +371,15 @@ def train_candidate(run: Run, c: dict, seconds: float) -> dict:
     rec.update({"name": c["name"], "pipeline": describe_candidate(c), "fusion": fusion, "fusion_params": fparams,
                 "supervision": sup, "fusion_info": res.info, "joint_dim": int(res.joint.shape[1]),
                 "aligned_modalities": list(res.per_modality or {}), "seconds": round(time.time() - t0, 1),
-                "budget_seconds": round(seconds, 1), "stopped_by_budget": ctx.deadline.expired()})
+                "budget_seconds": round(seconds, 1), "stopped_by_budget": _truncated(rec, res.info)})
     write_json(run.f("models", c["name"], "train.json"), rec)
     return rec
+
+
+def _truncated(rec: dict, finfo: dict) -> bool:
+    """True when a training loop (stage or fusion) was cut short by the time budget."""
+    hists = [finfo.get("history") or {}] + [(s.get("history") or {}) for s in rec["stages"].values()]
+    return any(h.get("stopped_by_budget") for h in hists)
 
 
 def train(run: Run, names: list[str] | None = None) -> dict:
