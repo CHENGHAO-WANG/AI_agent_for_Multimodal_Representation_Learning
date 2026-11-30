@@ -19,6 +19,7 @@
 Write for a biomedical data scientist deciding which representation to use. Ground every claim in this run's numbers (metric and value). Markdown inside strings is rendered.
 
 Checklist (cover each that applies):
+- **Validation vs test**: decisions were made on validation metrics; report final performance from the held-out test table, and mention any candidate whose rank changes between the two.
 - **Integration value**: compare the selected multimodal representation with the best unimodal candidate on the same metric; call a difference under ~0.02 inconclusive (single seed, one split).
 - **Alignment vs content**: a high retrieval score with a low clustering score (or the reverse) means the shared space captures what the modalities share, not everything each contains.
 - **Supervised candidates**: label metrics are inflated by construction; say so when comparing with unsupervised ones.

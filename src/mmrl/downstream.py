@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from . import figures
-from .evaluate import _norm
+from .evaluate import _norm, pair_ranks
 from .pipeline import ALIGNING, BASELINE_FUSIONS, Run
 
 
@@ -142,7 +142,7 @@ def retrieval(run: Run, name: str, plan: dict, ds, seed: int) -> dict:
             continue
         a, b = (_norm(v[idx]) for v in per.values())
         S = a @ b.T
-        r = np.concatenate([(S > np.diag(S)[:, None]).sum(1), (S.T > np.diag(S)[:, None]).sum(1)])
+        r = np.concatenate([pair_ranks(S), pair_ranks(S.T)])
         curves[n] = [float((r < k).mean()) for k in ks]
         if y is not None:
             yy = y[idx]
@@ -165,7 +165,7 @@ def retrieval(run: Run, name: str, plan: dict, ds, seed: int) -> dict:
                 top = np.argsort(-S[q])[:3]
                 ex.append({"query_image": str(ds.obs.index[idx[q]]),
                            "true_caption": ds.modalities[txt].X[idx[q]][:200],
-                           "rank_of_true_caption": int((S[q] > S[q, q]).sum()) + 1,
+                           "rank_of_true_caption": int(pair_ranks(S)[q]) + 1,
                            "top3_captions": [ds.modalities[txt].X[idx[t]][:200] for t in top]})
             res["examples_image_to_text"] = ex
     return res

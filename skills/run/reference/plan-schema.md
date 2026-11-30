@@ -57,7 +57,7 @@ Rules enforced by `plan`:
 - Aligning fusions (`zeroshot`, `cca`, `dcca`, `clip`, `vicreg`, `barlow`, `mvae`, `finetune`) take exactly two modalities; `zeroshot`/`finetune` need an image and a text modality with the same encoder; `zeroshot` needs identity stages.
 - `supervision` only on trainable fusions and only with labels.
 - Every candidate must serve the primary objective (retrieval and prediction need an aligning fusion), unless it sets `"partial": true` and serves a secondary objective; a partial candidate (e.g. a unimodal baseline when retrieval is primary) is scored on what it serves and left out of the combined ranking.
-- At least one baseline (`concat`, unimodal, `zeroshot`, or early fusion).
+- At least one baseline (`concat`, unimodal, `zeroshot`, early fusion, or closed-form `cca`, the aligning baseline when retrieval or prediction is primary).
 - `time_fraction`s sum to at most 1 (default: equal split).
 
 Refinement (`MM refine --run <run_dir> --file <refine.json>`), once per run:

@@ -53,7 +53,11 @@ def test_cli_end_to_end_and_replay(tmp_path, capsys):
     _run(capsys, "note", "--run", run, "--step", "check", "--decision", "ok")
     sel = _run(capsys, "select", "--run", run, "--rationale", "smoke")
     assert "clustering" in sel["selected"]
-    _run(capsys, "finalize", "--run", run)
+    assert ev["split"] == "val" and not (tmp_path / "runs" / "syn" / "test_metrics.json").exists()
+    fin = _run(capsys, "finalize", "--run", run)
+    test = json.loads((tmp_path / "runs" / "syn" / "test_metrics.json").read_text())
+    assert set(test) == set(ev["ranking"]) | {"vicreg"} and all(m["split"] == "test" for m in test.values())
+    assert fin["test_metrics_selected"]
     nf = tmp_path / "nar.json"
     nf.write_text(json.dumps({k: "x" for k in ("summary", "objective_interpretation", "preprocessing", "strategy",
                                                 "encoders_and_objectives", "evaluation", "downstream",

@@ -32,6 +32,9 @@ SECONDARY_WEIGHT = 0.5
 PREFER_ONE_MARGIN = 0.03
 ALIGNING = ("zeroshot", "cca", "dcca", "clip", "vicreg", "barlow", "mvae", "finetune")
 BASELINE_FUSIONS = ("concat", "zeroshot")
+# fusions accepted as the plan's required baseline: closed-form linear CCA is the aligning baseline
+# when retrieval or prediction is primary and no pretrained image-text model applies
+PLAN_BASELINES = BASELINE_FUSIONS + ("cca",)
 
 
 class PlanError(ValueError):
@@ -97,9 +100,11 @@ def registry() -> dict:
 
 def init_run(data: str, objective: str | None = None, label: str | None = None, group: str | None = None,
              budget: float = 30.0, seed: int = 0, no_questions: bool = False, home: str | None = None,
-             run_dir: str | None = None) -> dict:
+             run_dir: str | None = None, dataset: Dataset | None = None) -> dict:
+    """Load and profile the data and create the run directory. `dataset` (used by replay) is a saved
+    snapshot that replaces loading `data` from its source."""
     seed_everything(seed)
-    ds = load_dataset(data, seed, home, label, group)
+    ds = dataset if dataset is not None else load_dataset(data, seed, home, label, group)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     path = Path(run_dir) if run_dir else home_dir(home) / "runs" / f"{ds.name}_{stamp}"
     path.mkdir(parents=True, exist_ok=True)
@@ -238,9 +243,10 @@ def set_plan(run: Run, plan_file: str) -> dict:
             raise PlanError(f"{c['name']} cannot serve the primary objective {obj['primary']!r} "
                             f"(serves {c['serves']}); retrieval/prediction need an aligning fusion {ALIGNING}; "
                             "set \"partial\": true to keep it for a secondary objective only")
-    if not any(((c.get("fusion") or {}).get("method", "concat") in BASELINE_FUSIONS) or c.get("early_fusion")
+    if not any(((c.get("fusion") or {}).get("method", "concat") in PLAN_BASELINES) or c.get("early_fusion")
                for c in cands):
-        raise PlanError("include at least one baseline (concat / unimodal / zeroshot) so gains can be judged")
+        raise PlanError("include at least one baseline (concat / unimodal / early fusion / zeroshot, or linear cca "
+                        "when retrieval or prediction is primary) so gains can be judged")
     tf = [float(c.get("time_fraction", 1 / len(cands))) for c in cands]
     if sum(tf) > 1.0001:
         raise PlanError(f"time fractions sum to {sum(tf):.2f} > 1")
@@ -402,13 +408,50 @@ def train(run: Run, names: list[str] | None = None) -> dict:
 
 # ================================================================ evaluate
 
+def candidate_metrics(run: Run, c: dict, ds: Dataset, split: str, fs: FeatureStore) -> dict:
+    """Metrics of one trained candidate on `split` ('val' for selection, 'test' after selection);
+    classifiers, kNN references and prediction models are fitted on the training split."""
+    seed = run.info["seed"]
+    obj = run.plan()["objective"]
+    objectives = [obj["primary"]] + (obj.get("secondary") or [])
+    y = ds.labels()
+    tr, ev = ds.idx("train"), ds.idx(split)
+    d = np.load(run.path / "models" / c["name"] / "embeddings.npz")
+    Z = d["joint"]
+    m: dict[str, Any] = {"split": split, "n_eval": int(len(ev))}
+    if y is not None:
+        m.update(E.label_metrics(Z, y, tr, ev, seed))
+    else:
+        from sklearn.cluster import KMeans
+        from sklearn.metrics import silhouette_score
+
+        lab = KMeans(10, n_init=10, random_state=seed).fit_predict(Z[ev])
+        m["silhouette01"] = (float(silhouette_score(Z[ev], lab, metric="cosine")) + 1) / 2
+    per = {k[5:]: d[k] for k in d.files if k.startswith("mod__")}
+    if len(per) == 2:
+        a, b = list(per)
+        m.update(E.retrieval_metrics(per[a], per[b], ev, y, seed))
+        m["retrieval_direction_a2b"] = f"{a}->{b}"
+        if "prediction" in objectives:
+            from sklearn.decomposition import PCA
+
+            pr = obj["prediction"]
+            tgt, _ = fs.get(pr["target"], (c.get("preprocess") or {}).get(pr["target"]))
+            tgt50 = PCA(min(50, tgt.shape[1]), random_state=seed).fit(tgt[tr]).transform(tgt)
+            m.update(E.prediction_metrics(per[pr["source"]], tgt50, tr, ev))
+            m["prediction_target"] = f"{pr['source']} embedding -> {pr['target']} features (PCA-50)"
+    m["scores"] = {o: E.score(m, o) for o in objectives if o in c["serves"]}
+    return m
+
+
 def evaluate(run: Run, names: list[str] | None = None) -> dict:
+    """Score candidates on the VALIDATION split; these scores drive refinement and selection. The test
+    split is evaluated once, by `finalize`, after selection."""
     from . import figures
 
     ds, plan = run.dataset(), run.plan()
     seed = run.info["seed"]
     y = ds.labels()
-    tr, te = ds.idx("train"), ds.idx("test")
     obj = plan["objective"]
     objectives = [obj["primary"]] + (obj.get("secondary") or [])
     metrics = run.json("metrics.json", {})
@@ -417,36 +460,11 @@ def evaluate(run: Run, names: list[str] | None = None) -> dict:
         n = c["name"]
         if names and n not in names:
             continue
-        f = run.path / "models" / n / "embeddings.npz"
-        if not f.exists():
+        if not (run.path / "models" / n / "embeddings.npz").exists():
             continue
-        d = np.load(f)
-        Z = d["joint"]
-        m: dict[str, Any] = {}
+        metrics[n] = candidate_metrics(run, c, ds, "val", fs)
         if y is not None:
-            m.update(E.label_metrics(Z, y, tr, te, seed))
-        else:
-            from sklearn.cluster import KMeans
-            from sklearn.metrics import silhouette_score
-
-            lab = KMeans(10, n_init=10, random_state=seed).fit_predict(Z[te])
-            m["silhouette01"] = (float(silhouette_score(Z[te], lab, metric="cosine")) + 1) / 2
-        per = {k[5:]: d[k] for k in d.files if k.startswith("mod__")}
-        if len(per) == 2:
-            a, b = list(per)
-            m.update(E.retrieval_metrics(per[a], per[b], te, y, seed))
-            m["retrieval_direction_a2b"] = f"{a}->{b}"
-            if "prediction" in objectives:
-                pr = obj["prediction"]
-                tgt, desc = fs.get(pr["target"], (c.get("preprocess") or {}).get(pr["target"]))
-                from sklearn.decomposition import PCA
-
-                tgt50 = PCA(min(50, tgt.shape[1]), random_state=seed).fit(tgt[tr]).transform(tgt)
-                m.update(E.prediction_metrics(per[pr["source"]], tgt50, tr, te))
-                m["prediction_target"] = f"{pr['source']} embedding -> {pr['target']} features (PCA-50)"
-        m["scores"] = {o: E.score(m, o) for o in objectives if o in c["serves"]}
-        metrics[n] = m
-        if y is not None:
+            Z = np.load(run.path / "models" / n / "embeddings.npz")["joint"]
             figures.umap_plot(Z, y, run.f("figures", f"umap_{n}.png"), f"{n}: joint embedding", seed)
     # combined score: primary + half of each secondary; candidates that cannot serve the primary are excluded
     for n, m in metrics.items():
@@ -471,7 +489,7 @@ def evaluate(run: Run, names: list[str] | None = None) -> dict:
     return {"metrics": {n: {k: round(v, 4) for k, v in m.items() if k in keep and isinstance(v, (int, float))}
                         | {"scores": {o: (round(v, 4) if v is not None else None) for o, v in m["scores"].items()}}
                         for n, m in metrics.items()},
-            "ranking": ranking, "per_objective_ranking": per_obj,
+            "ranking": ranking, "per_objective_ranking": per_obj, "split": "val",
             "figures": sorted(str(p.name) for p in (run.path / "figures").glob("umap_*.png"))}
 
 
@@ -559,6 +577,17 @@ def finalize(run: Run) -> dict:
     if not plan.get("selected"):
         raise PlanError("select first")
     res = downstream.run_all(run, plan)
+    # held-out test metrics, computed once after selection, for every evaluated candidate
+    ds = run.dataset()
+    fs = FeatureStore(run.path, ds)
+    evaluated = run.json("metrics.json", {})
+    test = {c["name"]: candidate_metrics(run, c, ds, "test", fs) for c in plan["candidates"] if c["name"] in evaluated}
+    write_json(run.path / "test_metrics.json", test)
+    res["test_metrics_file"] = "test_metrics.json"
     write_json(run.path / "downstream.json", res)
     run.log_command("finalize", {})
-    return {"downstream": downstream.summary(res)}
+    keep = ("ari", "nmi", "knn_acc", "probe_balanced_acc", "recall_at_1", "recall_at_10", "prediction_r2")
+    return {"downstream": downstream.summary(res),
+            "test_metrics_selected": {n: {k: round(v, 4) for k, v in test[n].items() if k in keep}
+                                      for n in set(plan["selected"].values())},
+            "note": "test metrics for every candidate are in test_metrics.json (selection used the validation split)"}

@@ -143,8 +143,9 @@ def render(run, narrative_file: str | None = None) -> Path:
     L.append("\n## 6. Evaluation of the learned representations\n")
     names = list(metrics)
     if names:
-        L.append("Test-split metrics (classifiers and kNN references fitted on the training split; retrieval on up "
-                 "to 1000 test pairs):\n\n" + _table(
+        L.append("Validation-split metrics, used for refinement and selection (classifiers and kNN references fitted "
+                 "on the training split; retrieval on up to 1000 validation pairs; trainable candidates also used the "
+                 "validation split for early stopping). Held-out test metrics follow in section 7.\n\n" + _table(
                      ["Metric"] + names, [[r] + [metrics[n].get(r) for n in names] for r in METRIC_ROWS
                                           if any(r in metrics[n] for n in names)]))
         objs = [obj["primary"]] + (obj.get("secondary") or [])
@@ -159,6 +160,16 @@ def render(run, narrative_file: str | None = None) -> Path:
 
     # -- downstream
     L.append("\n## 7. Downstream analyses\n")
+    test = run.json("test_metrics.json", {})
+    if test:
+        tn = list(test)
+        L.append("### Held-out test evaluation\n\nComputed once after selection; the test split played no part in "
+                 "training, refinement or selection.\n\n" + _table(
+                     ["Metric"] + tn, [[r] + [test[n].get(r) for n in tn] for r in METRIC_ROWS
+                                       if any(r in test[n] for n in tn)]))
+        objs = [obj["primary"]] + (obj.get("secondary") or [])
+        L.append("\nTest objective scores:\n\n" + _table(["Candidate"] + objs,
+                                                       [[n] + [test[n]["scores"].get(o) for o in objs] for n in tn]))
     a = down.get("analyses", {})
     if "clustering" in a:
         c = a["clustering"]
@@ -342,7 +353,7 @@ def export(run, name: str) -> Path:
         if (run.path / item).exists():
             shutil.copytree(run.path / item, dst / item)
     for f in ("run.json", "profile.json", "plan.json", "decisions.json", "commands.json", "metrics.json",
-              "scores.json", "downstream.json"):
+              "scores.json", "test_metrics.json", "downstream.json"):
         if (run.path / f).exists():
             shutil.copy(run.path / f, dst / f)
     for c in (run.path / "models").glob("*/train.json"):

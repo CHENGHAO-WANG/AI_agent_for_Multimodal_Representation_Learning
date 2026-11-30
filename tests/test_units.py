@@ -90,3 +90,22 @@ def test_plan_rejects_inapplicable_methods(tmp_path):
     f.write_text(json.dumps(bad))
     with pytest.raises(P.PlanError, match="image and a text"):
         P.set_plan(run, str(f))
+
+
+def test_retrieval_ties_count_against_the_candidate():
+    """A collapsed (constant) embedding must not get perfect retrieval through ties."""
+    A = np.ones((20, 8))
+    m = retrieval_metrics(A, A, np.arange(20), None)
+    assert m["recall_at_1"] == 0.0 and m["median_rank"] == 20
+
+
+def test_cca_is_an_accepted_baseline_for_retrieval_only(tmp_path):
+    from mmrl import pipeline as P
+
+    r = P.init_run("synthetic", run_dir=str(tmp_path / "r"), budget=1)
+    plan = {"objective": {"primary": "retrieval"}, "candidates": [
+        {"name": "cca", "rationale": "linear aligning baseline", "fusion": {"method": "cca"}},
+        {"name": "clip", "rationale": "x", "fusion": {"method": "clip"}}]}
+    f = tmp_path / "plan.json"
+    f.write_text(json.dumps(plan))
+    assert P.set_plan(P.Run(r["run_dir"]), str(f))["ok"]

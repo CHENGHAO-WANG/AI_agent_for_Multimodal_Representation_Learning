@@ -32,6 +32,7 @@ A candidate is **per-modality stage -> fusion**, or **early fusion** (standardiz
 - `concat` of per-modality PCA (RNA, numeric) / LSI (ATAC) / frozen features (image, text): late fusion without alignment.
 - At least one **unimodal** candidate (`modalities: [<one>]`, fusion `concat`): usually the more informative modality; both when the plan has room. Without it the report cannot say whether integration helped. When retrieval or prediction is primary, a unimodal candidate cannot serve it: mark it `"partial": true` so it is scored on the secondary objectives (e.g. classification) only.
 - For image-text data, `zeroshot` (pretrained CLIP as is).
+- When retrieval or prediction is primary on omics or numeric data, closed-form `cca` on PCA/LSI is the aligning baseline (the plan validator accepts it as the required baseline); keep `concat` and unimodal candidates as `"partial": true` when there is a secondary objective they can serve.
 
 **Choosing fusion methods**
 
@@ -83,12 +84,14 @@ Record questions and answers in `questions`. Under `--no-questions`, take the re
 
 ## 6. Reading the metrics
 
+`evaluate` scores every candidate on the **validation** split (selection and refinement use these numbers); `finalize` reports the **test** split once, after selection, for all candidates. Quote test numbers as the final performance and validation numbers when explaining decisions.
+
 | Metric | Meaning | Reference points |
 |---|---|---|
-| `ari`, `nmi` | k-means (k = #classes) on test embeddings vs labels | > 0.6 good for many fine-grained classes; compare with `concat` |
+| `ari`, `nmi` | k-means (k = #classes) on validation embeddings vs labels | > 0.6 good for many fine-grained classes; compare with `concat` |
 | `silhouette` | cosine silhouette of the labels | > 0.1 already reasonable on high-dimensional data; supervised candidates inflate it |
 | `knn_acc`, `probe_balanced_acc` | 15-NN and linear-probe accuracy, train -> test | the probe is the fairest comparison across dimensions |
-| `recall_at_k` | cross-modal retrieval of the exact pair (both directions, up to 1000 test pairs) | chance@1 = 1/n_pairs; omics pairs are hard to retrieve exactly (many near-identical cells), so read `label_match_at_1` too |
+| `recall_at_k` | cross-modal retrieval of the exact pair (both directions, up to 1000 pairs; ties count against the candidate) | chance@1 = 1/n_pairs; omics pairs are hard to retrieve exactly (many near-identical cells), so read `label_match_at_1` too |
 | `alignment_gap` | matched minus random-pair cosine | > 0.2 means the spaces are aligned |
 | `prediction_r2` | ridge from one modality's embedding to the other's PCA-50 features | > 0 beats predicting the mean |
 

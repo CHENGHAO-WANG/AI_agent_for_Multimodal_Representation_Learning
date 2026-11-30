@@ -113,9 +113,11 @@ def status(run_path: str) -> dict:
 
 
 def replay(src: str, dst: str | None, export: str | None) -> dict:
-    """Re-run every logged command of `src` into `dst` (data reloaded from its source; the plan,
-    refinement and narrative files are taken from the source run)."""
+    """Re-run every logged command of `src` into `dst`, starting from the source run's saved dataset
+    snapshot (so the original data path need not exist); the plan, refinement and narrative files
+    are taken from the source run."""
     from . import pipeline as P
+    from .data import Dataset
     from . import report as R
     from .utils import read_json
 
@@ -128,7 +130,8 @@ def replay(src: str, dst: str | None, export: str | None) -> dict:
         a = c["args"]
         if c["cmd"] == "init":
             P.init_run(a["data"], a["objective_text"], a["label"], a.get("group"), a["budget_minutes"], a["seed"],
-                       a["no_questions"], home=info.get("home"), run_dir=dst)
+                       a["no_questions"], home=info.get("home"), run_dir=dst,
+                       dataset=Dataset.load(srcp / "dataset.pkl"))
             run = P.Run(dst)
         elif c["cmd"] == "plan":
             P.set_plan(run, str(srcp / a["plan_file"]))

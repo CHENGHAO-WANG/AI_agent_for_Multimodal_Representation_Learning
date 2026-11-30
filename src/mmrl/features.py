@@ -33,6 +33,7 @@ ENCODERS = {
     "openclip_vitb16": {"model": "ViT-B-16", "pretrained": "laion2b_s34b_b88k", "context_length": 77,
                         "domain": "general web images (LAION-2B)"},
 }
+MAX_DENSE_ENTRIES = 4e8   # stage methods take dense float32 matrices; larger ATAC selections are rejected up front
 DEFAULTS = {"rna_counts": {"n_hvg": 2000, "scale": True}, "atac_counts": {"n_peaks": 20000},
             "numeric": {"scale": True}, "image": {"encoder": "biomedclip"}, "text": {"encoder": "biomedclip"}}
 
@@ -119,12 +120,13 @@ class FeatureStore:
             X = sp.csr_matrix(m.X)
             freq = np.asarray((X[tr] > 0).mean(0)).ravel()
             peaks = np.sort(np.argsort(-freq)[:min(o["n_peaks"], X.shape[1])])
-            Y = tfidf(X[:, peaks])
+            if X.shape[0] * len(peaks) > MAX_DENSE_ENTRIES:
+                raise ValueError(f"{name}: {X.shape[0]} cells x {len(peaks)} peaks exceeds the dense limit of "
+                                 f"{MAX_DENSE_ENTRIES:.0e} entries (~1.6 GB); lower preprocess.{name}.n_peaks to at "
+                                 f"most {int(MAX_DENSE_ENTRIES // X.shape[0])}")
+            Y = tfidf(X[:, peaks]).toarray()
             desc = {"steps": ["binarize", f"top {len(peaks)} most frequently open peaks (training cells)",
-                              "TF-IDF (log1p)"], "columns": peaks.tolist(), "sparse": True}
-            sp.save_npz(self.dir / (_key(name, o) + "_sparse.npz"), Y)
-            Y = Y  # kept sparse in a side file; dense copy below for methods that need it
-            Y = Y.toarray() if Y.shape[1] * Y.shape[0] <= 4e8 else Y
+                              "TF-IDF (log1p)"], "columns": peaks.tolist()}
         elif m.kind == "numeric":
             Y = np.asarray(m.X, dtype=np.float32)
             desc = {"steps": []}

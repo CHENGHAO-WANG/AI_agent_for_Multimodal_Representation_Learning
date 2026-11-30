@@ -169,6 +169,7 @@ def load_roco(seed: int, home: str | None = None, n_train: int = 6000, n_val: in
     import pyarrow.parquet as pq
 
     cache = data_cache(home) / "roco"
+    cache.mkdir(parents=True, exist_ok=True)
     subset_file = cache / f"roco_subset_{n_train}_{n_val}_{n_test}.pkl"
     if subset_file.exists():
         with open(subset_file, "rb") as fh:

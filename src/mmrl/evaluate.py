@@ -1,4 +1,5 @@
-"""Representation metrics, computed on the test split (classifiers and kNN references fitted on train).
+"""Representation metrics on an evaluation split (validation for selection, test after selection;
+classifiers and kNN references fitted on train).
 
 - clustering:     k-means with k = #classes on test embeddings -> ARI, NMI; silhouette (cosine) of the
                   reference labels; Leiden-free so results are deterministic and fast
@@ -27,6 +28,14 @@ OBJECTIVE_METRICS = {
 
 def _norm(Z):
     return Z / (np.linalg.norm(Z, axis=1, keepdims=True) + 1e-12)
+
+
+def pair_ranks(S: np.ndarray) -> np.ndarray:
+    """0-based rank of each query's true match (the diagonal of S), counting ties pessimistically:
+    every other item scoring at least as high as the true match is ranked ahead of it, so a
+    collapsed (constant) embedding gets the worst rank, not the best."""
+    diag = np.diag(S)[:, None]
+    return (S >= diag).sum(1) - 1
 
 
 def label_metrics(Z: np.ndarray, y: np.ndarray, tr: np.ndarray, te: np.ndarray, seed: int = 0) -> dict:
@@ -64,8 +73,7 @@ def retrieval_metrics(A: np.ndarray, B: np.ndarray, te: np.ndarray, y: np.ndarra
     out = {"n_pairs": int(len(idx))}
     ranks = {}
     for name, M in (("a2b", S), ("b2a", S.T)):
-        diag = np.diag(M)
-        ranks[name] = (M > diag[:, None]).sum(1)  # 0 = matched item ranked first
+        ranks[name] = pair_ranks(M)  # 0 = matched item ranked first
     r = np.concatenate([ranks["a2b"], ranks["b2a"]])
     for k in (1, 5, 10):
         out[f"recall_at_{k}"] = float((r < k).mean())
