@@ -1,0 +1,52 @@
+[project]
+name = "mmrl"
+version = "0.1.0"
+description = "Toolkit behind an AI agent (Claude Code plugin) that performs multimodal representation learning on biomedical data"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch>=2.14",
+    "torchvision",
+    "numpy>=2",
+    "pandas",
+    "pyarrow",
+    "scikit-learn",
+    "scipy",
+    "matplotlib",
+    "scanpy",
+    "anndata",
+    "h5py",
+    "leidenalg",
+    "igraph",
+    "umap-learn",
+    "open_clip_torch",
+    "transformers",
+    "huggingface_hub",
+    "pillow",
+    "markdown",
+    "xhtml2pdf>=0.2.26",
+]
+
+[project.scripts]
+mmrl = "mmrl.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mmrl"]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
