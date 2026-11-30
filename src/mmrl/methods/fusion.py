@@ -352,6 +352,14 @@ def finetune(images: list[bytes], texts: list[str], encoder: str, ctx: StageCont
     hist = {"train_loss": [], "val_loss": [], "epochs_run": 0, "stopped_by_budget": False,
             "trainable_parameters_m": round(sum(p.numel() for p in block_params + head_params) / 1e6, 2)}
     va = ctx.val_idx[:512]
+    with torch.no_grad():  # epoch 0 = the pretrained model; fine-tuning must beat it on validation
+        model.eval()
+        hist["val_loss_pretrained"] = round(float(np.mean([float(loss_on(va[j:j + batch_size], False))
+                                                           for j in range(0, len(va) - batch_size + 1, batch_size)]
+                                                          or [0.0])), 5)
+    best = [p.detach().clone() for p in block_params + head_params]
+    hist["best_epoch"] = 0
+    hist["val_loss"].append(hist["val_loss_pretrained"])
     for ep in range(epochs):
         model.train()
         perm = rng.permutation(tr)
@@ -374,9 +382,16 @@ def finetune(images: list[bytes], texts: list[str], encoder: str, ctx: StageCont
                                                          for j in range(0, len(va) - batch_size + 1, batch_size)]
                                                         or [0.0])), 5))
         hist["epochs_run"] = ep + 1
+        # keep the trainable weights of the best validation epoch (fine-tuning overfits quickly)
+        if hist["val_loss"][-1] <= min(hist["val_loss"]):
+            best = [p.detach().clone() for p in block_params + head_params]
+            hist["best_epoch"] = ep + 1
         if ctx.deadline.expired():
             hist["stopped_by_budget"] = True
             break
+    with torch.no_grad():
+        for p, b in zip(block_params + head_params, best):
+            p.copy_(b)
     model.eval()
     A, B = [], []
     with torch.no_grad():

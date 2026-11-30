@@ -2,7 +2,7 @@
 
 Agreed 2026-11-23/29 (grilling session). Course project (BIOS 774, Project 3); deadline
 2026-11-30 23:59 EST. Requirements: `project_requirments.txt`. The 4-page course report is
-out of scope here. Status: in implementation.
+out of scope here. Status: implemented; both demo datasets verified end to end with development runs (2026-11-29); the user runs the final demos.
 
 ## Purpose
 Given a multimodal dataset and a free-text objective, an agent decides how the modalities

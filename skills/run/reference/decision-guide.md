@@ -92,7 +92,7 @@ Record questions and answers in `questions`. Under `--no-questions`, take the re
 | `alignment_gap` | matched minus random-pair cosine | > 0.2 means the spaces are aligned |
 | `prediction_r2` | ridge from one modality's embedding to the other's PCA-50 features | > 0 beats predicting the mean |
 
-**Caveats to state.** PBMC cell types come from Seurat WNN, which used both RNA and ATAC: joint representations are favoured by construction, so a multimodal gain over RNA alone should be judged with that in mind. ROCO's imaging-modality label is derived from UMLS concepts that often appear in the caption words ("CT", "MRI"), so text-side classification is close to keyword matching; image-side and retrieval results are the informative ones.
+**Caveats to state.** PBMC cell types come from Seurat WNN, which used both RNA and ATAC: joint representations are favoured by construction, so a multimodal gain over RNA alone should be judged with that in mind. ROCO's imaging-modality label is derived from UMLS concepts that often appear in the caption words ("CT", "MRI"), so text-side classification is close to keyword matching; image-side and retrieval results are the informative ones. BiomedCLIP was pretrained on PMC-15M figure-caption pairs from PubMed Central, the same source as ROCO, so its zero-shot retrieval on ROCO is likely inflated by pretraining overlap; adaptation (heads, fine-tuning) may not beat it, and that is a finding, not a failure. Fine-tuning restores the best validation epoch (epoch 0 = pretrained); `best_epoch: 0` in the training record means fine-tuning did not help on validation.
 
 ## 7. Refinement (at most one round, 1-3 candidates)
 
